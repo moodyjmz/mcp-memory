@@ -586,10 +586,13 @@ describe('keyword index', () => {
       for (let i = 0; i < 5000; i++) ins.run(`m${i}`, `memory number ${i} about some part of a codebase`.repeat(4));
     })();
     const vector = Array.from({ length: 384 }, (_, i) => (i === 0 ? 1 : 0));
-    const start = performance.now();
     const res = db.storeMemory({ text: 'the one that stays', category: 'gotcha' }, { vector, source: 'the one that stays' }, { maxMemories: 1 });
-    // About 30 ms with keyed deletes; a delete that scans the index takes about a second
-    expect(performance.now() - start).toBeLessThan(250);
+    // The delete trigger finds each index row by this lookup; a scan here makes the batch quadratic
+    // (about a second at this size). Checked by plan, not wall clock, which flakes under a loaded runner.
+    const plan = raw.prepare('EXPLAIN QUERY PLAN SELECT key FROM memory_fts_keys WHERE id = ?').all('m0') as { detail: string }[];
+    expect(plan.map(p => p.detail).join('\n')).toMatch(/SEARCH memory_fts_keys USING (COVERING )?INDEX/);
+    const trigger = raw.prepare("SELECT sql FROM sqlite_master WHERE name = 'memories_fts_ad'").get() as { sql: string };
+    expect(trigger.sql).toContain('(SELECT key FROM memory_fts_keys WHERE id = OLD.id)');
     expect(res).toMatchObject({ stored: true, evicted: 5000 });
     expect(ftsCount()).toBe(1);
     expect(db.searchKeywords('stays', 5)).toEqual([res.id]);
