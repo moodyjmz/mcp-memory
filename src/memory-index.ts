@@ -107,7 +107,15 @@ export function createMemoryIndex(
       const queryVector = await embed(text);
       const candidates = Math.max(topK, CANDIDATES);
       const semantic = db.searchVectors(queryVector, candidates, project);
-      const keyword = db.searchKeywords(text, candidates, project);
+      let keyword: string[] = [];
+      try {
+        keyword = db.searchKeywords(text, candidates, project);
+      } catch (err) {
+        // A broken keyword index shouldn't cost the results by meaning too; a server start rebuilds a missing
+        // or out-of-step one. Anything but a SQLite error is a bug, and stays loud.
+        if (!(err instanceof Error && err.name === 'SqliteError')) throw err;
+        console.error(`claude-memory: keyword search failed, returning matches by meaning only: ${err.message}`);
+      }
       const ids = fuseRanks([semantic.map(h => h.id), keyword]).slice(0, topK);
       const scores = new Map(semantic.map(h => [h.id, h.score]));
       for (const [id, score] of db.scoreVectors(queryVector, ids.filter(id => !scores.has(id)))) scores.set(id, score);

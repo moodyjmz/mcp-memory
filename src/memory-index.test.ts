@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { rmSync, readFileSync } from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
@@ -76,6 +76,28 @@ describe('memory-index over SQLite', () => {
     const [top, ...rest] = await index.queryFacts('E_QUOTA_429', 5, 'p1');
     expect(top).toMatchObject({ id, keyword: true, score: expect.any(Number) });
     expect(rest.every(h => !h.keyword && typeof h.score === 'number')).toBe(true);
+  });
+
+  it('still returns matches by meaning when the keyword index fails', async () => {
+    const { id } = await index.addFact({ text: 'the limiter returns E_QUOTA_429 on burst', category: 'gotcha', project: 'p1' });
+    raw.exec('DROP TABLE memories_fts');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await index.queryFacts('E_QUOTA_429', 5, 'p1')).toEqual([{ id, score: expect.any(Number), keyword: false }]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('keyword search failed'));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('lets an error that is not from SQLite through, since it is a bug', async () => {
+    await index.addFact({ text: 'anything', category: 'gotcha' });
+    const search = vi.spyOn(db, 'searchKeywords').mockImplementation(() => { throw new TypeError('bug'); });
+    try {
+      await expect(index.queryFacts('anything')).rejects.toThrow('bug');
+    } finally {
+      search.mockRestore();
+    }
   });
 
   it('queries by similarity, filtered by project and limited to topK', async () => {
