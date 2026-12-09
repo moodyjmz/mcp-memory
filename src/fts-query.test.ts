@@ -31,12 +31,16 @@ describe('toFtsQueries', () => {
   it('searches a dotted or hyphenated identifier whole, so a version number matches', () => {
     expect(toFtsQueries('4.0.1')).toEqual(['"4.0.1"']);
     expect(toFtsQueries('fixed in 4.0.1.')).toEqual(['"fixed" AND "4.0.1"', '"4.0.1"']);
-    expect(toFtsQueries('BUILD-7f3a')).toEqual(['"build" AND "7f3a" AND "build-7f3a"', '"build" OR "7f3a" OR "build-7f3a"']);
+    expect(toFtsQueries('BUILD-7f3a')).toEqual(['"build" AND "7f3a"', '"build" OR "7f3a"']);
+    expect(toFtsQueries('a multi-tenant setup')).toEqual(['"multi" AND "tenant" AND "setup"', '"multi" OR "tenant"']);
+    expect(toFtsQueries('e.g. a parser')).toEqual(['"parser"']);
     const { db, dir } = createTestDb();
     try {
       db.insertMemory('m1', 'the bug was fixed in release 4.0.1 of the server', 'gotcha');
       db.insertMemory('m2', 'version 4.0.2 changed the schema', 'gotcha');
+      db.insertMemory('m3', 'a multi tenant parser quirk', 'gotcha');
       expect(db.searchKeywords('4.0.1', 5)).toEqual(['m1']);
+      expect(db.searchKeywords('multi-tenant parser', 5)).toEqual(['m3']);
     } finally {
       db.close();
       rmSync(dir, { recursive: true, force: true });

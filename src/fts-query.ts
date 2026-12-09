@@ -41,9 +41,12 @@ export function toFtsQueries(text: string): string[] {
     const identifier = IDENTIFIER.test(token);
     const lower = token.toLowerCase();
     const words = [...lower.matchAll(/[\p{L}\p{M}\p{N}_]+/gu)].map(([word]) => word);
-    // Searched whole as well: the pieces of "4.0.1" are all too short to match on their own
+    // "4.0.1" is searched whole, since each of its pieces is too short to match. Only then: searched
+    // whole, "well-known" would no longer match "well known", and "e.g." would have to appear as written.
     const whole = lower.replace(/^[.-]+|[.-]+$/g, '');
-    if (/[.-]/.test(whole)) words.push(whole);
+    if (/[.-]/.test(whole) && [...whole].length >= MIN_FALLBACK_TERM && words.every(w => [...w].length < MIN_TERM)) {
+      words.push(whole);
+    }
     for (const word of words) {
       const term = [...word].slice(0, MAX_TERM).join('');
       if ([...term].length < MIN_TERM || STOPWORDS.has(term)) continue;
