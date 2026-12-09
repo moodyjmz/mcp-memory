@@ -22,6 +22,21 @@ describe('toFtsQueries', () => {
     expect(toFtsQueries('Ends a sentence.')).toHaveLength(1);
   });
 
+  it('searches a dotted or hyphenated identifier whole, so a version number matches', () => {
+    expect(toFtsQueries('4.0.1')).toEqual(['"4.0.1"']);
+    expect(toFtsQueries('fixed in 4.0.1.')).toEqual(['"fixed" AND "4.0.1"', '"4.0.1"']);
+    expect(toFtsQueries('BUILD-7f3a')).toEqual(['"build" AND "7f3a" AND "build-7f3a"', '"build" OR "7f3a" OR "build-7f3a"']);
+    const { db, dir } = createTestDb();
+    try {
+      db.insertMemory('m1', 'the bug was fixed in release 4.0.1 of the server', 'gotcha');
+      db.insertMemory('m2', 'version 4.0.2 changed the schema', 'gotcha');
+      expect(db.searchKeywords('4.0.1', 5)).toEqual(['m1']);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('asks once when the only word is an identifier', () => {
     expect(toFtsQueries('MAX_COUNT')).toEqual(['"max_count"']);
   });

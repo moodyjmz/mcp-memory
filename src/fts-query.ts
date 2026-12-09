@@ -33,7 +33,12 @@ export function toFtsQueries(text: string): string[] {
   // NFC so an NFD and an NFC spelling of one word count once; the tokenizer folds diacritics itself
   collect: for (const [token] of text.normalize('NFC').matchAll(/[\p{L}\p{M}\p{N}_.-]+/gu)) {
     const identifier = IDENTIFIER.test(token);
-    for (const [word] of token.toLowerCase().matchAll(/[\p{L}\p{M}\p{N}_]+/gu)) {
+    const lower = token.toLowerCase();
+    const words = [...lower.matchAll(/[\p{L}\p{M}\p{N}_]+/gu)].map(([word]) => word);
+    // Searched whole as well: the pieces of "4.0.1" are all too short to match on their own
+    const whole = lower.replace(/^[.-]+|[.-]+$/g, '');
+    if (/[.-]/.test(whole)) words.push(whole);
+    for (const word of words) {
       const term = [...word].slice(0, MAX_TERM).join('');
       if ([...term].length < MIN_TERM || STOPWORDS.has(term)) continue;
       terms.set(term, identifier || (terms.get(term) ?? false));
