@@ -1,5 +1,11 @@
 /** The trigram tokenizer can't match a term shorter than three characters. */
 const MIN_TERM = 3;
+/**
+ * Alone, a three-character identifier is a substring of too many unrelated words ("api" in
+ * "capital", "145" in "1459"), so the any-identifier fallback leaves it out. It still counts
+ * in the every-word query, where the other words narrow it.
+ */
+const MIN_FALLBACK_TERM = 4;
 /** A longer term is a substring search over its every trigram; its first 64 characters identify it. */
 const MAX_TERM = 64;
 /** Each term is a separate index lookup; common ones match most rows, so cost grows with the count. */
@@ -48,6 +54,9 @@ export function toFtsQueries(text: string): string[] {
   const quote = (term: string) => `"${term}"`;
   if (terms.size === 0) return [];
   const all = [...terms.keys()].map(quote).join(' AND ');
-  const identifiers = [...terms].filter(([, identifier]) => identifier).map(([term]) => quote(term)).join(' OR ');
+  const identifiers = [...terms]
+    .filter(([term, identifier]) => identifier && [...term].length >= MIN_FALLBACK_TERM)
+    .map(([term]) => quote(term))
+    .join(' OR ');
   return identifiers && identifiers !== all ? [all, identifiers] : [all];
 }

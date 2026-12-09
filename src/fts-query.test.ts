@@ -7,8 +7,14 @@ describe('toFtsQueries', () => {
   it('asks for every word, then for any identifier', () => {
     expect(toFtsQueries('Retry on 429 in fetchQuota')).toEqual([
       '"retry" AND "429" AND "fetchquota"',
-      '"429" OR "fetchquota"',
+      '"fetchquota"',
     ]);
+  });
+
+  it('leaves three-character identifiers out of the any-identifier fallback', () => {
+    expect(toFtsQueries('SMTP API settings')).toEqual(['"smtp" AND "api" AND "settings"', '"smtp"']);
+    expect(toFtsQueries('issue 812 retry loop')).toEqual(['"issue" AND "812" AND "retry" AND "loop"']);
+    expect(toFtsQueries('E42')).toEqual(['"e42"']);
   });
 
   it('asks only for every word when the text has no identifier', () => {
@@ -16,7 +22,7 @@ describe('toFtsQueries', () => {
   });
 
   it('recognises identifiers by digits, underscores, inner capitals, all caps, dots and hyphens', () => {
-    for (const id of ['E_QUOTA_429', 'v1024', 'fetchQuota', 'CSS', 'host.docker.internal', 'legacy-peer-deps']) {
+    for (const id of ['E_QUOTA_429', 'v1024', 'fetchQuota', 'CORS', 'host.docker.internal', 'legacy-peer-deps']) {
       expect(toFtsQueries(`explain ${id}`)).toHaveLength(2);
     }
     expect(toFtsQueries('Ends a sentence.')).toHaveLength(1);
