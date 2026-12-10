@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.1.0](https://github.com/moodyjmz/mcp-memory/compare/v4.0.2...v4.1.0) (2026-12-10)
+
+### Features
+
+* ✨ add keyword search fused with vectors and dedup within a project ([#121](https://github.com/moodyjmz/mcp-memory/issues/121)) ([6fff58a](https://github.com/moodyjmz/mcp-memory/commit/6fff58a5735b00a62d0bca4fb8baf6cd3dec0925))
+
 ## [4.0.2](https://github.com/moodyjmz/mcp-memory/compare/v4.0.1...v4.0.2) (2026-11-05)
 
 ### Bug Fixes
