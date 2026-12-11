@@ -52,6 +52,9 @@ describe('findProblems', () => {
     expect(problems({ integrity: lines })).toEqual([
       "SQLite's integrity check failed: row 0 missing from index; row 1 missing from index; row 2 missing from index; row 3 missing from index; row 4 missing from index (and 2 more)",
     ]);
+    expect(problems({ integrity: ['row 0 missing from index', 'row 1 missing from index'] })).toEqual([
+      "SQLite's integrity check failed: row 0 missing from index; row 1 missing from index",
+    ]);
   });
 });
 

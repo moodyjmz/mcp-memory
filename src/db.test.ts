@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, statSync, chmodSync, existsSync, readFileSync, rea
 import { tmpdir } from 'os';
 import path from 'path';
 import Database from 'better-sqlite3';
-import { createMemoryDb } from './db.js';
+import { createMemoryDb, fileStat } from './db.js';
 import { createTestDb } from './test-helpers.js';
 import { findProblems } from './db-health.js';
 import type { MemoryDb } from './db.js';
@@ -887,5 +887,31 @@ describe('WAL checkpoint and health', () => {
     other.exec('DELETE FROM memories_fts');
 
     expect(findProblems(db.health()).join('\n')).toMatch(/the keyword index has 0 rows and 1 keys for 1 memories/);
+  });
+});
+
+describe('fileStat', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'claude-memory-stat-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('gives the size and modification time of a file', () => {
+    writeFileSync(path.join(dir, 'f'), 'abc');
+    expect(fileStat(path.join(dir, 'f'))).toEqual({ bytes: 3, modified: statSync(path.join(dir, 'f')).mtime.toISOString() });
+  });
+
+  it('gives null for a file that does not exist', () => {
+    expect(fileStat(path.join(dir, 'missing'))).toBeNull();
+  });
+
+  it('throws any other error', () => {
+    writeFileSync(path.join(dir, 'f'), 'abc');
+    expect(() => fileStat(path.join(dir, 'f', 'under-a-file'))).toThrow(/ENOTDIR/);
   });
 });

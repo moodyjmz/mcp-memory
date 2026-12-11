@@ -621,7 +621,8 @@ export function createMemoryDb(dbPath: string): MemoryDb {
   };
 }
 
-function fileStat(file: string): FileStat | null {
+/** Size and modification time, or null when the file doesn't exist (no -wal between sessions). Other errors are thrown. */
+export function fileStat(file: string): FileStat | null {
   try {
     const stat = fs.statSync(file);
     return { bytes: stat.size, modified: stat.mtime.toISOString() };
