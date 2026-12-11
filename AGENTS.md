@@ -16,6 +16,7 @@ It is installed as an MCP server in Claude Code's config via `npm run setup` (se
 | `src/create-server.ts` | All MCP tool definitions, as `createServer({ db, index })`. |
 | `src/instructions.ts` | Server instructions sent in the MCP initialize result: when to use memory. Size-capped by its test. |
 | `src/db.ts` | SQLite layer — schema, migrations, CRUD, vectors, dedup (0.85 cosine, `DEDUP_THRESHOLD`), eviction. |
+| `src/db-health.ts` | `findProblems()` over `MemoryDb.health()` facts, and the startup check that checkpoints and logs them. |
 | `src/memory-index.ts` | Embedding side — store, update, query, and `heal()` for unsearchable memories. |
 | `src/vectors.ts` | Vector encoding (Float32 BLOBs), cosine similarity, top-k. |
 | `src/fts-query.ts` | Free text → FTS5 MATCH expression; every term quoted, so no query syntax gets through. |
