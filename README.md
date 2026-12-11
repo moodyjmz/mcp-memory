@@ -138,9 +138,11 @@ When storing a memory with a `file_path`, the project is auto-detected from the 
 ## Setup
 
 ```bash
-npm install
+npm ci --legacy-peer-deps
 npm run setup
 ```
+
+`--legacy-peer-deps` gets past a peer conflict in the HuggingFace dependency tree. CI builds and tests on Node 26. `better-sqlite3` is compiled for the Node that installs it, and setup registers whichever `node` is on your `PATH`, so install and run setup under the same Node.
 
 This builds the TypeScript, registers the MCP server globally with Claude Code, serves memory usage instructions through the MCP `instructions` field (and removes the block earlier versions wrote into `~/.claude/CLAUDE.md`), configures tool permissions for autonomous access, and installs session hooks — so Claude proactively stores and recalls knowledge across sessions.
 
@@ -351,8 +353,10 @@ This lives **outside** every repo on purpose — no `.gitignore` entry needed, a
 ## Upgrading
 
 ```bash
-git pull && npm run setup
+git pull && npm ci --legacy-peer-deps && npm run setup
 ```
+
+`setup.sh` builds but doesn't install dependencies, so run `npm ci` first. Then restart every Claude session: a running server keeps its old code, against the same shared database, until its session ends. To check what new sessions will start, run `claude mcp get memory`.
 
 `setup.sh` builds the TypeScript, re-registers the MCP server, removes the old `~/.claude/CLAUDE.md` instructions block if present, and merges any new tool permissions into `settings.json`. Running it again on an existing install is safe and idempotent. The memory instructions now come from the server's MCP `instructions` field (`src/instructions.ts`), which Claude Code keeps in context even when the memory tools are deferred. Subagents no longer carry the CLAUDE.md block; whether they receive server instructions isn't documented. Installs from before this change keep the CLAUDE.md block until setup is re-run.
 
