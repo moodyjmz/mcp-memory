@@ -10,6 +10,7 @@ import { encodeVector, decodeVector, vectorNorm, cosine, type VectorHit } from '
 import { toFtsQueries } from './fts-query.js';
 import type { MemoryRow, MemoryCategory, EvictionConfig, NewMemory, Embedded, StoreResult } from './types.js';
 import { EVICTION_EXEMPT_CATEGORIES } from './types.js';
+import type { CheckpointResult, DbHealth, FileStat } from './db-health.js';
 
 export const DEFAULT_DATA_DIR = path.join(os.homedir(), '.claude-memory');
 
@@ -214,6 +215,14 @@ export interface MemoryDb {
   addRelationship(source: string, target: string, type: string, description: string, file_path?: string | null): number;
   removeRelationship(id: number): void;
   getRepoMap(project?: string): RepoRelationship[];
+  /**
+   * Copies committed WAL frames into the main file without waiting on any other connection. SQLite
+   * only does this by itself once the WAL reaches 1000 pages, or when the last connection closes,
+   * which never happens while any other session is open.
+   */
+  checkpoint(): CheckpointResult;
+  /** Checkpoints, then reads the counts from one snapshot; integrity adds SQLite's full integrity check. */
+  health(options?: { integrity?: boolean }): DbHealth;
   close(): void;
 }
 
@@ -434,6 +443,11 @@ export function createMemoryDb(dbPath: string): MemoryDb {
     return putIfCurrent(id, embedded);
   });
 
+  function checkpoint(): CheckpointResult {
+    const [result] = db.pragma('wal_checkpoint(PASSIVE)') as { busy: number; log: number; checkpointed: number }[];
+    return { busy: result.busy !== 0, walFrames: result.log, checkpointedFrames: result.checkpointed };
+  }
+
   return {
     upgradeBackup,
 
@@ -576,10 +590,45 @@ export function createMemoryDb(dbPath: string): MemoryDb {
       return db.prepare('SELECT * FROM repo_relationships ORDER BY created_at DESC').all() as RepoRelationship[];
     },
 
+    checkpoint() {
+      return checkpoint();
+    },
+
+    health({ integrity = false } = {}) {
+      // Before the read transaction below: inside it, the checkpoint could copy no further than that transaction's own snapshot
+      const checkpointResult = checkpoint();
+      const counts = db.transaction(() => ({
+        schemaVersion: db.pragma('user_version', { simple: true }) as number,
+        memories: countRows(db, 'memories'),
+        vectors: countRows(db, 'memory_vectors'),
+        orphanVectors: (db.prepare('SELECT COUNT(*) AS n FROM memory_vectors v WHERE NOT EXISTS (SELECT 1 FROM memories m WHERE m.id = v.id)').get() as { n: number }).n,
+        keywordKeys: countRows(db, 'memory_fts_keys'),
+        keywordRows: countRows(db, 'memories_fts'),
+        unsearchable: (sourcesStmt.all() as SourceRow[]).filter(unsearchable).length,
+        ...(integrity ? { integrity: (db.pragma('integrity_check') as { integrity_check: string }[]).map(r => r.integrity_check) } : {}),
+      }))();
+      return {
+        ...counts,
+        expectedSchemaVersion: SCHEMA_VERSION,
+        checkpoint: checkpointResult,
+        files: { database: fileStat(dbPath), wal: fileStat(`${dbPath}-wal`) },
+      };
+    },
+
     close() {
       db.close();
     },
   };
+}
+
+function fileStat(file: string): FileStat | null {
+  try {
+    const stat = fs.statSync(file);
+    return { bytes: stat.size, modified: stat.mtime.toISOString() };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
 }
 
 // Default singleton for production

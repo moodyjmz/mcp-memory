@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, statSync, chmodSync, existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync, symlinkSync, lstatSync } from 'fs';
+import { mkdtempSync, rmSync, statSync, chmodSync, existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync, symlinkSync, lstatSync, copyFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import Database from 'better-sqlite3';
 import { createMemoryDb } from './db.js';
 import { createTestDb } from './test-helpers.js';
+import { findProblems } from './db-health.js';
 import type { MemoryDb } from './db.js';
 
 describe('db', () => {
@@ -782,5 +783,109 @@ describe('backup before a schema upgrade', () => {
     expect(() => createMemoryDb(dbPath())).toThrow(/could not back up .*, so it was not upgraded from schema 2 to 3/);
     expect(version(dbPath())).toBe(2);
     expect(existsSync(backupPath())).toBe(false);
+  });
+});
+
+describe('WAL checkpoint and health', () => {
+  let dir: string;
+  let dbPath: string;
+  let db: MemoryDb;
+  // Another session's connection: while it is open, closing ours never checkpoints
+  let other: Database.Database;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'claude-memory-wal-'));
+    dbPath = path.join(dir, 'memory.db');
+    db = createMemoryDb(dbPath);
+    db.checkpoint();
+    other = new Database(dbPath);
+    // SQLite only counts a connection as open on the WAL once it has read
+    other.prepare('SELECT COUNT(*) FROM memories').get();
+  });
+
+  afterEach(() => {
+    other.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Memories a copy of the main file alone holds, as a file-level backup without the -wal would. */
+  function rowsInMainFile(): number {
+    const copyDir = mkdtempSync(path.join(dir, 'copy-'));
+    copyFileSync(dbPath, path.join(copyDir, 'memory.db'));
+    const copy = new Database(path.join(copyDir, 'memory.db'));
+    try {
+      return (copy.prepare('SELECT COUNT(*) AS n FROM memories').get() as { n: number }).n;
+    } finally {
+      copy.close();
+      rmSync(copyDir, { recursive: true, force: true });
+    }
+  }
+
+  it('closing one of two connections leaves the WAL uncopied; only the last close copies it', () => {
+    db.insertMemory('m1', 'a fact', 'gotcha');
+    db.close();
+    expect(statSync(`${dbPath}-wal`).size).toBeGreaterThan(0);
+    expect(rowsInMainFile()).toBe(0);
+
+    other.close();
+    expect(existsSync(`${dbPath}-wal`)).toBe(false);
+    expect(rowsInMainFile()).toBe(1);
+  });
+
+  it('checkpoint copies committed writes into the main file while another connection is open', () => {
+    db.insertMemory('m1', 'a fact', 'gotcha');
+    expect(rowsInMainFile()).toBe(0);
+
+    const result = db.checkpoint();
+    expect(result.busy).toBe(false);
+    expect(result.walFrames).toBeGreaterThan(0);
+    expect(result.checkpointedFrames).toBe(result.walFrames);
+    expect(rowsInMainFile()).toBe(1);
+  });
+
+  it('checkpoint reports frames a reader still needs, and copies them once it is done', () => {
+    other.exec('BEGIN');
+    other.prepare('SELECT COUNT(*) FROM memories').get();
+    db.insertMemory('m1', 'a fact', 'gotcha');
+
+    const held = db.checkpoint();
+    expect(held.checkpointedFrames).toBeLessThan(held.walFrames);
+    expect(rowsInMainFile()).toBe(0);
+
+    other.exec('COMMIT');
+    const done = db.checkpoint();
+    expect(done.checkpointedFrames).toBe(done.walFrames);
+    expect(rowsInMainFile()).toBe(1);
+  });
+
+  it('health reports a sound database with no problems', () => {
+    db.insertMemory('m1', 'a fact', 'gotcha');
+    const health = db.health({ integrity: true });
+
+    expect(health).toMatchObject({ schemaVersion: health.expectedSchemaVersion, memories: 1, keywordKeys: 1, keywordRows: 1, vectors: 0, orphanVectors: 0, unsearchable: 1, integrity: ['ok'] });
+    expect(health.files.database?.bytes).toBeGreaterThan(0);
+    expect(db.health().integrity).toBeUndefined();
+    expect(findProblems(health)).toEqual(['1 memories can only be found by keyword until they are re-embedded']);
+  });
+
+  it('health counts orphan vectors even when other memories have none, so the totals match', () => {
+    db.insertMemory('m1', 'a fact', 'gotcha');
+    db.insertMemory('m2', 'another fact', 'gotcha');
+    // Two vectors whose memories are gone, past the delete trigger, and none for m1 or m2
+    const vec = other.prepare('INSERT INTO memory_vectors (id, dim, source, vector) VALUES (?, 1, ?, ?)');
+    vec.run('gone-1', 'gone', Buffer.alloc(4));
+    vec.run('gone-2', 'gone', Buffer.alloc(4));
+
+    const health = db.health();
+    expect(health).toMatchObject({ memories: 2, vectors: 2, orphanVectors: 2 });
+    expect(findProblems(health)).toContain('2 vectors belong to no memory');
+  });
+
+  it('health finds a keyword index out of step with the memories', () => {
+    db.insertMemory('m1', 'a fact', 'gotcha');
+    other.exec('DELETE FROM memories_fts');
+
+    expect(findProblems(db.health()).join('\n')).toMatch(/the keyword index has 0 rows and 1 keys for 1 memories/);
   });
 });
