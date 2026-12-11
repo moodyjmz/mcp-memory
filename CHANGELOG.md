@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.2.0](https://github.com/moodyjmz/mcp-memory/compare/v4.1.0...v4.2.0) (2026-12-11)
+
+### Features
+
+* ✨ add memory_health, and catch memory.db up with its WAL at startup ([#142](https://github.com/moodyjmz/mcp-memory/issues/142)) ([60f300c](https://github.com/moodyjmz/mcp-memory/commit/60f300c79d1024e345168caeda62e71916e11885))
+
 ## [4.1.0](https://github.com/moodyjmz/mcp-memory/compare/v4.0.2...v4.1.0) (2026-12-10)
 
 ### Features
