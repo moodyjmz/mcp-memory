@@ -12,6 +12,7 @@ import type { MemoryCategory } from './types.js';
 import { scanClaudeFiles, getRecentlyChangedFiles, normaliseRemoteUrl } from './project-utils.js';
 import { NOTE_NAME_PATTERN, notesRoot, writeNote } from './notes-dir.js';
 import { LIMITS } from './limits.js';
+import { findProblems } from './db-health.js';
 
 function getGitSha(file_path: string): string | null {
   try {
@@ -272,6 +273,29 @@ export function createServer({ db, index, notesRoot: getNotesRoot = notesRoot }:
       content: [{
         type: 'text' as const,
         text: JSON.stringify(rows, null, 2),
+      }],
+    };
+  });
+
+  // ─── memory_health ───────────────────────────────────────────────────────────
+
+  server.registerTool('memory_health', {
+    description: 'Check the memory database: schema version, row counts across memories, vectors and the keyword index, a WAL checkpoint, and SQLite\'s integrity check. Returns the facts and a list of problems, empty when there are none. Changes nothing except copying already-committed WAL data into the main file.',
+    inputSchema: {},
+  }, async () => {
+    let report: object;
+    try {
+      const health = db.health({ integrity: true });
+      report = { problems: findProblems(health), ...health };
+    } catch (err) {
+      // A damaged database can fail the very reads that would describe it
+      report = { problems: [`the health check could not read the database: ${(err as Error).message}`] };
+    }
+
+    return {
+      content: [{
+        type: 'text' as const,
+        text: JSON.stringify(report, null, 2),
       }],
     };
   });
