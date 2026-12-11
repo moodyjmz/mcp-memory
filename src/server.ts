@@ -6,6 +6,7 @@ import { getDefaultDb, DEFAULT_DATA_DIR } from './db.js';
 import { getEmbedder } from './embeddings.js';
 import { restrictToOwner } from './permissions.js';
 import { evictionConfigFromEnv } from './config.js';
+import { logStartupHealth } from './db-health.js';
 
 async function main(): Promise<void> {
   // Read config before touching any data, so a bad value stops the server cleanly
@@ -28,10 +29,9 @@ async function main(): Promise<void> {
   await server.connect(transport);
   console.error('claude-memory MCP server running on stdio');
 
-  const unsearchable = db.listUnsearchable().length;
-  if (unsearchable > 0) {
-    console.error(`claude-memory: ${unsearchable} memories can only be found by keyword until they are re-embedded; re-embedding them in the background`);
-  }
+  // Catches memory.db up with the WAL as this session starts. SQLite's on-close checkpoint only runs for the last
+  // connection, which rarely closes while other sessions are open; during this session the main file still lags.
+  logStartupHealth(db, line => console.error(line));
 
   // Warm the embedding model in background, then heal what older versions or other sessions left unsearchable
   getEmbedder().then(() => {

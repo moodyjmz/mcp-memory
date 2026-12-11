@@ -113,6 +113,19 @@ describe('tools', () => {
     expect(rows.map((r: { text: string }) => r.text)).toEqual(['listed']);
   });
 
+  it('memory_health reports the counts, a sound integrity check and no problems', async () => {
+    await client.call('memory_store', { text: 'alpha fact', category: 'gotcha', project: P });
+    const res = await client.call('memory_health', {});
+    expect(res).toMatchObject({ problems: [], memories: 1, vectors: 1, keywordRows: 1, unsearchable: 0, integrity: ['ok'], checkpoint: { busy: false } });
+  });
+
+  it('memory_health reports a database it cannot read as a problem, not an error', async () => {
+    db.close();
+    const res = await client.call('memory_health', {});
+    expect(res.problems).toHaveLength(1);
+    expect(res.problems[0]).toMatch(/^the health check could not read the database: /);
+  });
+
   it('memory_project_summary separates session state from long-term memories', async () => {
     await client.call('memory_store', { text: 'long term', category: 'decision', project: P, pinned: true });
     await client.call('memory_store', { text: 'working state', category: 'gotcha', project: P, ephemeral: true });

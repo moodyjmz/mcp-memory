@@ -39,6 +39,7 @@ Data is stored in `~/.claude-memory/` (separate from source code):
 | `repo_unlink` | Remove a cross-repo relationship by ID. |
 | `repo_map` | Show all known cross-repo relationships, optionally filtered by project. |
 | `memory_project_summary` | Lightweight project overview for session start: category counts, pinned memories, repo relationships, `recently_useful` (top 5 by last access — what was helpful before), and `recently_added` (top 5 by creation date — what's new). Includes `unsearchable` while any memories have no current vector. Full text via `memory_query`. |
+| `memory_health` | Check the database: schema version, counts of memories, vectors, orphaned vectors and keyword index rows, a WAL checkpoint and its result, and SQLite's `integrity_check`. Returns the facts and `problems`, an empty list when nothing is wrong. Changes nothing but copying committed WAL data into the main file. |
 | `memory_store_file` | Write a markdown notes file and store a pointer memory to it. Takes a `name`; the server creates `<MEMORY_FILES_DIR or ~/.claude-memory/notes>/<org>/<repo>/<name>.md` and never writes inside repositories or Claude Code config. |
 
 ### Categories
@@ -137,9 +138,11 @@ When storing a memory with a `file_path`, the project is auto-detected from the 
 ## Setup
 
 ```bash
-npm install
+npm ci --legacy-peer-deps
 npm run setup
 ```
+
+`--legacy-peer-deps` gets past a peer conflict in the HuggingFace dependency tree. CI builds and tests on Node 26. `better-sqlite3` is compiled for the Node that installs it, and setup registers whichever `node` is on your `PATH`, so install and run setup under the same Node.
 
 This builds the TypeScript, registers the MCP server globally with Claude Code, serves memory usage instructions through the MCP `instructions` field (and removes the block earlier versions wrote into `~/.claude/CLAUDE.md`), configures tool permissions for autonomous access, and installs session hooks — so Claude proactively stores and recalls knowledge across sessions.
 
@@ -229,6 +232,7 @@ Every Claude session runs its own server process, and all of them share `memory.
 4. **Graph**: `memory_graph` lists all project memories grouped by category — no vector lookup needed.
 5. **Forget**: Deleting a memory deletes its vector and its keyword index entry (SQLite triggers, so writes by any server version keep both in step).
 6. **Heal**: Memories with no vector, or one embedded from other text, are re-embedded in the background after startup and whenever a store, query or summary finds any.
+7. **Checkpoint and check**: On startup the server copies committed WAL data into `memory.db` (a PASSIVE checkpoint, which never waits on another session) and runs the checks `memory_health` runs, bar the integrity check, logging any problem to stderr. SQLite's on-close checkpoint only runs for the last connection, which rarely closes while other sessions are open, so this catches `memory.db` up at each start. It does not keep it current: during a session the main file still lags until the next start or SQLite's own checkpoint at 1000 WAL pages, and a session mid-read holds back the frames it still needs. Back up through SQLite (see Gotchas), not by copying `memory.db`.
 
 The embedding model (`Xenova/all-MiniLM-L6-v2`) runs locally — no API calls. It loads lazily on first use (~30MB download, cached after that).
 
@@ -306,6 +310,7 @@ Then add the hook config and memory tool permissions to `~/.claude/settings.json
       "mcp__memory__memory_forget",
       "mcp__memory__memory_clear_ephemerals",
       "mcp__memory__memory_project_summary",
+      "mcp__memory__memory_health",
       "mcp__memory__repo_link",
       "mcp__memory__repo_unlink",
       "mcp__memory__repo_map"
@@ -348,8 +353,10 @@ This lives **outside** every repo on purpose — no `.gitignore` entry needed, a
 ## Upgrading
 
 ```bash
-git pull && npm run setup
+git pull && npm ci --legacy-peer-deps && npm run setup
 ```
+
+`setup.sh` builds but doesn't install dependencies, so run `npm ci` first. Then restart every Claude session: a running server keeps its old code, against the same shared database, until its session ends. To check what new sessions will start, run `claude mcp get memory`.
 
 `setup.sh` builds the TypeScript, re-registers the MCP server, removes the old `~/.claude/CLAUDE.md` instructions block if present, and merges any new tool permissions into `settings.json`. Running it again on an existing install is safe and idempotent. The memory instructions now come from the server's MCP `instructions` field (`src/instructions.ts`), which Claude Code keeps in context even when the memory tools are deferred. Subagents no longer carry the CLAUDE.md block; whether they receive server instructions isn't documented. Installs from before this change keep the CLAUDE.md block until setup is re-run.
 
@@ -376,4 +383,5 @@ git pull && npm run setup
 - **nvm users** — `$(which node)` captures the active nvm node path at registration time. If you switch node versions later, the MCP registration will break. Consider using a `.nvmrc` with `nvm exec` or the full versioned path.
 - **Native module (`better-sqlite3`)** — compiles on `npm install`. If you change CPU architecture (e.g., x86 to ARM Mac) or jump major node versions, run `npm rebuild`.
 - **Tests don't touch `dist/`** — forked test workers run a copy compiled to `node_modules/.cache/claude-memory-test-dist`, so running the tests in the checkout a server is registered from doesn't change what it runs. Only `npm run build` does.
+- **Back up through SQLite, not by copying `memory.db`** — recent writes can still be only in `memory.db-wal`, so a copy of the main file alone can miss them. Use `(umask 077; sqlite3 ~/.claude-memory/memory.db ".backup '/path/to/backup.db'")`, which reads through the WAL; the `umask` keeps the copy owner-only, like the database itself.
 - **First run downloads ~30MB** — the embedding model (`Xenova/all-MiniLM-L6-v2`) is fetched and cached locally on first `memory_store` or `memory_query`. Subsequent runs are fast.

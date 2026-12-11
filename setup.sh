@@ -63,6 +63,7 @@ const memoryTools = [
   'mcp__memory__memory_forget',
   'mcp__memory__memory_clear_ephemerals',
   'mcp__memory__memory_project_summary',
+  'mcp__memory__memory_health',
   'mcp__memory__repo_link',
   'mcp__memory__repo_unlink',
   'mcp__memory__repo_map'
